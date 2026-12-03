@@ -93,12 +93,42 @@ Trip.rooms = {
     return live;
   },
 
-  /* 離開：只從我的清單移除，房間與其他人不受影響 */
+  /* 離開：只從我的清單移除，房間與其他人不受影響
+     有用 Google 登入時，也從帳號的共編清單移除，其他裝置同步時才不會再加回來 */
   remove(roomId) {
     if (!this.save(this.load().filter((e) => e.roomId !== roomId))) return false;
     Trip.destinations = Trip.destinations.filter((d) => d.room !== roomId);
     if (Trip.collab.roomId === roomId) Trip.collab.follow(null);
+    if (Trip.api.user()) Trip.api.request("POST", "me/rooms/leave", { roomId }).catch(() => {});
     return true;
+  },
+
+  /* 用 Google 登入後：把帳號裡、這台裝置還沒有的共編行程加進來（換裝置登入就看得到）
+     內容和權限向各房間讀取；沒有權限（被撤銷）或房間不在了就跳過。回傳加進來幾趟 */
+  async sync() {
+    if (!Trip.api.user() || !Trip.api.status.collab || this.syncing) return 0;
+    this.syncing = true;
+    let added = 0;
+    try {
+      const { rooms = [] } = await Trip.api.request("GET", "me/rooms");
+      const have = new Set(this.load().map((e) => e.roomId));
+      for (const roomId of rooms) {
+        if (have.has(roomId)) continue;
+        try {
+          const data = await Trip.api.request("GET", `rooms/${encodeURIComponent(roomId)}`);
+          this.receive(roomId, data.version, data.trip, data);
+          added += 1;
+        } catch (err) {
+          /* 房間不在了：從帳號清單拿掉；連不上就下次再試 */
+          if (err.status === 404) Trip.api.request("POST", "me/rooms/leave", { roomId }).catch(() => {});
+        }
+      }
+    } catch {
+      /* 連不上伺服器：下次打開再同步 */
+    } finally {
+      this.syncing = false;
+    }
+    return added;
   },
 };
 

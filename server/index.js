@@ -18,6 +18,7 @@ import * as pages from "./api/notion/pages.js";
 import * as notionExport from "./api/notion/export.js";
 import { createRoom, roomRequest } from "./api/rooms.js";
 import * as shares from "./api/shares.js";
+import * as me from "./api/me.js";
 import * as places from "./api/places.js";
 import { syncStep } from "./places.js";
 import { lookup as flightLookup } from "./api/flights.js";
@@ -44,6 +45,8 @@ const routes = {
   "POST /api/shares/cancel": shares.cancelRequest,
   "GET /api/inbox": shares.listInbox,
   "POST /api/inbox/resolve": shares.resolve,
+  "GET /api/me/rooms": me.listRooms,
+  "POST /api/me/rooms/leave": me.leaveRoom,
   "POST /api/flights/lookup": flightLookup,
   "GET /api/places/countries": places.countries,
   "GET /api/places/cities": places.cities,

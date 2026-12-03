@@ -13,7 +13,7 @@
    POST /api/rooms/:id/cover       同上，target=cover
    GET  /api/rooms/:id/photos/:pid 讀封面照片
    登入的帳號與訪客身分由這裡從 Cookie 讀出，放在 X-Trip-User（陣列，Google 帳號在前）交給房間；
-   瀏覽器自己帶的同名標頭會被丟掉
+   房間代號放在 X-Trip-Room；瀏覽器自己帶的同名標頭會被丟掉或蓋掉
    這次改版前建立的共編行程沒有擁有者，維持「知道連結的人都能編輯」
    ============================================================ */
 import { checkPost, errorJson, json, readBody } from "../../lib/http.js";
@@ -45,7 +45,7 @@ export async function createRoom({ request, env }) {
     const { header } = await identify(request, env);
     const res = await roomStub(env, roomId).fetch("https://room/init", {
       method: "POST",
-      headers: { "X-Trip-User": header },
+      headers: { "X-Trip-User": header, "X-Trip-Room": roomId },
       body: JSON.stringify({ trip }),
     });
     const data = await res.json();
@@ -94,6 +94,8 @@ export async function roomRequest({ request, env }, roomId, kind) {
   const headers = new Headers(request.headers);
   headers.delete("X-Trip-User");
   if (people.length) headers.set("X-Trip-User", header);
+  /* 房間代號：房間要記到成員帳號的共編清單時用 */
+  headers.set("X-Trip-Room", roomId);
   const init = body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) };
   const res = await roomStub(env, roomId).fetch(new Request(request, init));
 

@@ -115,7 +115,7 @@ export async function resolve({ request, env }) {
     const room = env.TRIP_ROOM.get(env.TRIP_ROOM.idFromName(roomId));
     const granted = await room.fetch("https://room/access", {
       method: "POST",
-      headers: { "X-Trip-User": header },
+      headers: { "X-Trip-User": header, "X-Trip-Room": roomId },
       body: JSON.stringify({ action: "grant", user: found.requester, role: ROLES.includes(body.role) ? body.role : "view" }),
     });
     if (!granted.ok) {
