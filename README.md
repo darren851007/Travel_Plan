@@ -95,15 +95,15 @@ scripts/build.mjs       打包網頁到 dist/site（只含網頁檔案）
 ## 部署
 
 1. 註冊 [Cloudflare](https://dash.cloudflare.com/sign-up)，在專案資料夾執行 `npx wrangler login`
-2. `npm install`，然後 `npm run deploy`，取得網址（目前是 `https://travel-plan.darrentrip.workers.dev`）
+2. `npm install`，然後 `npm run deploy`，取得網址（目前是 `https://travel-plan.darrenliu.workers.dev`）
    - 到這一步就能用：自己的行程、分享
 3. 即時共同編輯要用 Google 登入（免費）：到 [Google Cloud Console](https://console.cloud.google.com/) 建一個專案
    - 「API 和服務」→「OAuth 同意畫面」：使用者類型選「外部」，填應用程式名稱與 Email；只需要 `openid`、`email`、`profile`（不需要 Google 審核）。設定完按「發布應用程式」，否則只有測試使用者名單上的帳號能登入
-   - 「憑證」→「建立憑證」→「OAuth 用戶端 ID」→ 類型「網頁應用程式」，已授權的重新導向 URI：`https://travel-plan.darrentrip.workers.dev/api/auth/google/callback`（本機測試再加 `http://localhost:8787/api/auth/google/callback`）
+   - 「憑證」→「建立憑證」→「OAuth 用戶端 ID」→ 類型「網頁應用程式」，已授權的重新導向 URI：`https://travel-plan.darrenliu.workers.dev/api/auth/google/callback`（本機測試再加 `http://localhost:8787/api/auth/google/callback`）
    - 把用戶端 ID、用戶端密鑰設成 Cloudflare 密鑰 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`（方法同下面第 5 步）
 4. 匯出至 Notion：到 [Notion 開發者頁面](https://app.notion.com/developers/connections) 建立「**公開（Public）**」連線
-   - Redirect URI：`https://travel-plan.darrentrip.workers.dev/api/auth/callback`
-   - 隱私權政策／使用條款：`https://travel-plan.darrentrip.workers.dev/privacy`、`https://travel-plan.darrentrip.workers.dev/privacy#terms`
+   - Redirect URI：`https://travel-plan.darrenliu.workers.dev/api/auth/callback`
+   - 隱私權政策／使用條款：`https://travel-plan.darrenliu.workers.dev/privacy`、`https://travel-plan.darrenliu.workers.dev/privacy#terms`
    - 權限：讀取內容、插入內容
 5. 把 Notion 給的 Client ID、Client Secret 設成 Cloudflare 密鑰（兩種方法擇一，手機用第一種）：
    - **Cloudflare 網頁**：Workers 和 Pages → travel-plan → 設定 →「變數和密碼」→ 新增兩筆「密碼（Secret）」：`NOTION_CLIENT_ID`、`NOTION_CLIENT_SECRET`，按部署
