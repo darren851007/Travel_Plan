@@ -36,6 +36,13 @@ document.addEventListener("DOMContentLoaded", () => {
   Trip.api.onStatus(() => {
     if (Trip.state.destination && document.body.dataset.view === "trip") Trip.editor.rerender();
   });
+  /* 用 Google 登入時：把帳號裡的共編行程同步到這台裝置 */
+  Trip.api.onStatus(async () => {
+    const added = await Trip.rooms.sync();
+    if (!added) return;
+    Trip.picker.render();
+    Trip.addItem.toast(`已從 Google 帳號同步 ${added} 趟共編行程`);
+  });
   Trip.api.init();
   Trip.router.init();
 });

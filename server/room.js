@@ -9,6 +9,9 @@
      第一次用它登入的 Google 帳號（或輸入名字的訪客：綁定那個瀏覽器）就綁定這條連結，別人拿到也進不來；擁有者可以撤銷
      登入的帳號與訪客身分由 server/api/rooms.js 從 Cookie 讀出，放在 X-Trip-User（陣列）傳進來
      舊的共編行程（沒有 access）維持「知道連結的人都能編輯」
+   - 帳號的共編清單：建立、加入、同意申請、打開行程時記到那個 Google 帳號的清單（server/inbox.js 的 rooms），撤銷時移除；
+     房間代號由 server/api/rooms.js 放在 X-Trip-Room 傳進來
+   - 以訪客加入、之後在同一個瀏覽器用 Google 登入：邀請改綁到 Google 帳號，換裝置登入也看得到
    使用 Hibernation API：沒有訊息時不佔執行時間，免費額度內即可使用
    ============================================================ */
 import { DurableObject } from "cloudflare:workers";
@@ -76,6 +79,13 @@ function match(access, people) {
 
 const roleOf = (access, people) => match(access, people).role;
 
+const ROOM_ID = /^[A-Za-z0-9_-]{22}$/;
+const roomIdOf = (request) => {
+  const id = request.headers.get("X-Trip-Room") || "";
+  return ROOM_ID.test(id) ? id : "";
+};
+const googleOf = (people) => people.find((p) => !p.guest && !p.id.startsWith("guest:")) || null;
+
 const canWrite = (role) => role === "owner" || role === "edit";
 
 /* 給擁有者看的成員與邀請清單 */
@@ -119,6 +129,7 @@ export class TripRoom extends DurableObject {
       const state = { version: 1, trip, updatedAt: new Date().toISOString() };
       const { guest, ...ownerInfo } = owner;
       await this.ctx.storage.put({ state, access: { owner: ownerInfo, invites: {} } });
+      await this.index(ownerInfo, roomIdOf(request), "add");
       return Response.json({ ...state, role: "owner", managed: true });
     }
 
@@ -129,11 +140,17 @@ export class TripRoom extends DurableObject {
     /* 用專屬邀請連結加入 */
     if (url.pathname.endsWith("/join") && request.method === "POST") return this.join(request, state, access, people);
 
-    const { role, who } = match(access, people);
+    let { role, who } = match(access, people);
     if (!role) {
       return people.length
         ? Response.json({ error: "你沒有這趟共編行程的權限，請向擁有者要一條專屬邀請連結" }, { status: 403 })
         : Response.json({ error: "請先用 Google 登入，或重新打開邀請連結以訪客加入" }, { status: 401 });
+    }
+
+    /* 打開行程（讀內容、即時連線）時：訪客的邀請改綁 Google 帳號，並記到帳號的共編清單（改版前加入的也會補上） */
+    if (request.method === "GET" && !/\/photos\/[^/]+$/.test(url.pathname)) {
+      if (await this.claim(access, people)) ({ role, who } = match(access, people));
+      await this.remember(access, people, roomIdOf(request));
     }
 
     /* 成員申請一起編輯（或取消、查結果）：回給 server/api/rooms.js 擁有者是誰，由它去擁有者的收件匣處理 */
@@ -146,7 +163,7 @@ export class TripRoom extends DurableObject {
     if (url.pathname.endsWith("/access")) {
       if (role !== "owner" || !access) return Response.json({ error: "只有擁有者可以管理邀請" }, { status: 403 });
       if (request.method === "GET") return Response.json(accessView(access));
-      return this.manage(request, access);
+      return this.manage(request, access, roomIdOf(request));
     }
 
     /* 讀照片 */
@@ -203,12 +220,57 @@ export class TripRoom extends DurableObject {
       invite.joinedAt = new Date().toISOString();
       await this.ctx.storage.put("access", access);
     }
+    await this.claim(access, people);
+    await this.remember(access, people, roomIdOf(request));
     return Response.json({ ...state, role: roleOf(access, people), managed: true });
+  }
+
+  /* ---------- 帳號的共編清單（server/inbox.js 的 rooms） ---------- */
+
+  /* 只記 Google 帳號（訪客只綁那個瀏覽器，沒有清單）；記不到不影響原本的動作 */
+  async index(user, roomId, action) {
+    const id = String(user?.id || "");
+    if (!roomId || !id || user.guest || id.startsWith("guest:") || !this.env?.OWNER_INBOX) return;
+    try {
+      const inbox = this.env.OWNER_INBOX.get(this.env.OWNER_INBOX.idFromName(id));
+      await inbox.fetch(`https://inbox/rooms/${action}`, { method: "POST", body: JSON.stringify({ roomId }) });
+    } catch {
+      /* 下次打開行程會再記一次 */
+    }
+  }
+
+  /* 這個瀏覽器的 Google 帳號有權限時，記到他的清單 */
+  async remember(access, people, roomId) {
+    const google = googleOf(people);
+    if (google && roleOf(access, [google])) await this.index(google, roomId, "add");
+  }
+
+  /* 以訪客加入的邀請，在同一個瀏覽器登入了 Google：改綁到 Google 帳號（回傳是否有改）
+     Google 帳號已經是擁有者或另一條邀請的成員時不動 */
+  async claim(access, people) {
+    const google = googleOf(people);
+    if (!access || !google || access.owner.id === google.id) return false;
+    const invites = Object.values(access.invites);
+    if (invites.some((inv) => inv.user?.id === google.id)) return false;
+    const guestIds = new Set(people.filter((p) => p !== google).map((p) => p.id));
+    const invite = invites.find((inv) => inv.user?.guest && guestIds.has(inv.user.id));
+    if (!invite) return false;
+
+    const oldId = invite.user.id;
+    invite.user = { id: google.id, name: google.name, email: google.email, guest: false };
+    invite.claimedAt = new Date().toISOString();
+    await this.ctx.storage.put("access", access);
+    /* 正在線上的連線也換成 Google 帳號，之後改權限、撤銷才找得到 */
+    for (const ws of this.ctx.getWebSockets()) {
+      const me = ws.deserializeAttachment();
+      if (me?.userId === oldId) ws.serializeAttachment({ ...me, userId: google.id, name: google.name || me.name });
+    }
+    return true;
   }
 
   /* action：invite（產生邀請）、role（改成可編輯／唯讀）、revoke（撤銷）、
      grant（同意申請：直接讓這個人成為成員；已經是成員就改權限） */
-  async manage(request, access) {
+  async manage(request, access, roomId) {
     const body = await request.json().catch(() => ({}));
     let invite = access.invites[body.inviteId];
 
@@ -274,7 +336,11 @@ export class TripRoom extends DurableObject {
     }
 
     await this.ctx.storage.put("access", access);
-    if (body.action === "revoke") this.presence();
+    if (body.action === "grant") await this.index(body.user, roomId, "add");
+    if (body.action === "revoke") {
+      await this.index(invite.user, roomId, "remove");
+      this.presence();
+    }
     return Response.json(accessView(access));
   }
 
